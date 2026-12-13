@@ -206,7 +206,6 @@
 <ul id="log"></ul>
 
 <script>
-// ===== 여기만 고치면 됩니다 =====
 const MACROS = [  // kcal = 1g당 칼로리
   { key: "carb",    label: "탄수화물", short: "탄", kcal: 4 },
   { key: "protein", label: "단백질",   short: "단", kcal: 4 },
@@ -226,7 +225,6 @@ const FOODS = [   // carb·protein·fat = amount(기준량)만큼 먹었을 때�
   { name: "양배추",        amount: 100, unit: "g",  carb: 5.8, protein: 1.3, fat: 0.1 },
   { name: "우유",          amount: 200, unit: "ml", carb: 10,  protein: 6.5, fat: 7.5 },
 ];
-// ================================
 
 let pastDay = null; // 보고 있는 지난 날짜. 오늘을 볼 때는 null이라 자정이 지나면 새 날로 바뀐다
 
@@ -257,7 +255,7 @@ function write(key, list) { // 성공하면 true
 }
 
 function load() { return read(dayKey(viewedDay())); }
-function save(entries) { write(dayKey(viewedDay()), entries); }
+function save(entries) { return write(dayKey(viewedDay()), entries); }
 
 // 소수점 한 자리로 맞춘다
 function round1(n) { return Math.round(n * 10) / 10; }
@@ -353,14 +351,15 @@ function render() {
   }
 }
 
-function addFood(food, amount) {
+function addFood(food, amount) { // 성공하면 true
   const entries = load(); // 누를 때마다 날짜를 새로 확인하므로 자정이 지나면 자동으로 새 날
   const time = pastDay ? "--:--" : new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
   const entry = { name: `${food.name} ${amount}${food.unit}`, time };
   for (const m of MACROS) entry[m.key] = scaled(food[m.key], food, amount);
   entries.push(entry);
-  save(entries);
+  if (!save(entries)) return false;
   render();
+  return true;
 }
 
 // 순서가 아니라 날짜와 내용으로 찾아 지운다. 화면을 켠 채 자정이 지나도 엉뚱한 기록을 지우지 않는다
@@ -402,8 +401,7 @@ document.getElementById("custom").onsubmit = e => {
   const amount = Number(amountInput.value);
   // 150을 1500으로 잘못 적는 실수를 거른다
   if (amount > food.amount * 10 && !confirm(`${food.name} ${amount}${food.unit}, 양이 맞나요?`)) return;
-  addFood(food, amount);
-  amountInput.value = "";
+  if (addFood(food, amount)) amountInput.value = ""; // 실패하면 적은 양을 지우지 않는다
 };
 
 // 기본 음식과 내가 등록한 음식을 합쳐 버튼, 선택 목록, 삭제 목록을 만든다
