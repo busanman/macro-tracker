@@ -5,95 +5,146 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>탄단지 합계</title>
 <style>
+  /* 주방 저울처럼: 거의 무채색인 화면에, 색은 탄단지 막대에만 */
+  :root {
+    --bg: #f6f6f4; --card: #fff; --raised: #f0f0ed; --line: #1c1e1b1a; --edge: #b9bdb5;
+    --text: #1c1e1b; --text2: #555a53; --muted: #686d65;
+    --accent: #2c5e47; --over: #b23a2e;
+    --ease: 150ms cubic-bezier(.22, 1, .36, 1);
+  }
+  #carb { --hue: #a87a24; }    /* 곡식 */
+  #protein { --hue: #2c5e47; }
+  #fat { --hue: #6b8296; }
+  .macro.over { --hue: var(--over) !important; }
+
   * { box-sizing: border-box; }
   body {
     margin: 0 auto; max-width: 480px; padding: 16px;
-    font-family: system-ui, -apple-system, sans-serif;
-    background: #f5f5f5; color: #222;
+    font-family: system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    background: var(--bg); color: var(--text);
   }
+  .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* 공통 버튼과 입력칸 */
+  button {
+    font: inherit; color: inherit; min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px;
+    background: var(--raised); cursor: pointer; transition: background-color var(--ease);
+  }
+  button:active { background: #e3e4df; }
+  button:disabled { opacity: .4; cursor: default; }
+  .primary { background: var(--accent); color: #fff; font-weight: 500; }
+  .primary:active { background: #234b39; }
+  .plain { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; padding: 0; background: none; color: var(--text2); }
+  select, input {
+    font: inherit; font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+    height: 44px; width: 100%; min-width: 0; padding: 0 12px;
+    border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: inherit;
+  }
+  select { padding: 0 4px 0 8px; }
+  ::placeholder { color: var(--muted); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* 합계 */
   header {
-    position: sticky; top: 0; z-index: 1; background: #fff; padding: 16px;
-    border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.1); margin-bottom: 16px;
+    position: sticky; top: 0; z-index: 1; padding: 12px 16px 20px; margin-bottom: 16px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 4px 16px #0000000d;
   }
   /* 입력 중에는 고정을 푼다. 키보드가 올라온 좁은 화면에서 입력칸을 가리기 때문 */
   body:has(input:focus, select:focus) header { position: static; }
-  .day { display: flex; align-items: center; justify-content: space-between; }
-  .day button { width: 44px; height: 44px; padding: 0; }
+  .day { display: flex; align-items: center; justify-content: space-between; margin: 0 -12px; }
   #today { text-align: center; }
-  #date { color: #666; font-size: 14px; }
-  .past #date { color: #8a5200; font-weight: bold; }
-  #kcal { font-weight: bold; }
-  .macro { margin-top: 10px; }
-  .line { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
-  .line .name { font-size: 14px; }
-  .line .sum { flex: 1; font-size: 20px; font-weight: bold; }
-  .line .sum small { font-size: 14px; color: #666; font-weight: normal; }
-  .line .status { font-size: 13px; color: #666; }
-  .over .status { color: #c0392b; font-weight: bold; }
-  .bar { position: relative; height: 10px; background: #e3e3e3; border-radius: 5px; overflow: hidden; }
-  .band { position: absolute; top: 0; height: 100%; background: #a9d8bb; } /* 적정 범위 */
-  .fill { position: relative; height: 100%; width: 0; background: #2e9e5b; transition: width .3s; }
-  .over .fill { background: #c0392b; }
-
-  #foods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  button {
-    font: inherit; border: none; border-radius: 10px; padding: 14px 8px;
-    background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12); cursor: pointer;
+  #date { color: var(--text2); font-size: 13px; }
+  .past #date { color: #855c10; font-weight: 600; }
+  #kcal { font-size: 24px; line-height: 32px; font-weight: 600; }
+  #kcal.unknown { font-size: 15px; font-weight: 400; color: var(--text2); }
+  .macro { margin-top: 12px; }
+  .line { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .line .name { font-size: 13px; color: var(--text2); }
+  .line .sum { flex: 1; font-weight: 600; }
+  .line .sum small { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .line .status { font-size: 13px; color: var(--text2); }
+  .over .status { color: var(--over); font-weight: 600; }
+  .bar { position: relative; height: 8px; background: var(--raised); border-radius: 4px; }
+  .fill { height: 100%; border-radius: 4px; background: var(--hue); clip-path: inset(0 100% 0 0); transition: clip-path 300ms cubic-bezier(.22, 1, .36, 1); }
+  .band { /* 적정 범위. 양 끝의 선이 저울 눈금이다 */
+    position: absolute; top: -4px; bottom: -4px; z-index: 1;
+    border: solid var(--text2); border-width: 0 1.5px;
+    background: linear-gradient(color-mix(in srgb, var(--hue) 28%, transparent) 0 0) center / 100% 8px no-repeat;
   }
-  button:active { background: #dff2e6; }
-  .food b { display: block; font-size: 16px; }
-  .food span { font-size: 13px; color: #257f49; }
+
+  /* 음식 */
+  #foods { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 8px; }
+  .food { padding: 12px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .food b { font-weight: 500; }
+  .food small, .food span { font-size: 13px; color: var(--muted); }
+  .food span { display: block; }
   .food b, #log .name, #myFoods span { overflow-wrap: anywhere; min-width: 0; }
   #custom, #profile { display: flex; gap: 8px; align-items: center; }
-  select, input {
-    font: inherit; padding: 12px 8px; border: 1px solid #ccc; border-radius: 10px; background: #fff; color: inherit;
-    width: 100%; min-width: 0;
-  }
   #custom select, #profile select { flex: 1; }
-  #custom input, #profile input { width: 80px; }
-  .primary { background: #257f49; color: #fff; padding: 13px 16px; }
-  #backup { display: flex; gap: 10px; }
-  #backup button { flex: 1; }
-  #undo { width: 100%; margin-top: 14px; background: #fff3f0; color: #c0392b; }
-  button:disabled { opacity: .4; }
+  #custom input, #profile input { width: 72px; }
+  #undo { display: flex; margin: 4px auto 0; padding: 0 16px; font-size: 14px; }
+  #undo[hidden] { display: none; }
 
-  details { margin: 16px 0; }
-  summary { font-weight: bold; cursor: pointer; padding: 8px 0; }
-  #newFood { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
-  #newFood label { grid-column: span 2; font-size: 13px; }
+  /* 접어 두는 설정 */
+  details { margin: 8px 0; padding: 0 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  details[open] { padding-bottom: 16px; }
+  #profileBox { margin-bottom: 16px; }
+  summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; color: var(--text2); cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 12px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+  #newFood { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 8px; }
+  #newFood label { grid-column: span 2; font-size: 13px; color: var(--text2); }
   #newFood .half { grid-column: span 3; }
   #newFood .full { grid-column: 1 / -1; }
-  #newFood input, #newFood select { font-size: 16px; margin-top: 4px; }
-  #myFoods { list-style: none; padding: 0; }
-  #myFoods li { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  #newFood input, #newFood select { margin-top: 4px; color: var(--text); }
+  #myFoods { list-style: none; padding: 0; margin: 8px 0 0; }
+  #myFoods li { display: flex; align-items: center; gap: 8px; }
+  #myFoods li + li { border-top: 1px solid var(--line); }
   #myFoods span { flex: 1; }
-  #myFoods button { color: #c0392b; padding: 12px; }
+  #myFoods button { background: none; min-width: 44px; padding: 0 4px; color: var(--over); font-size: 14px; }
+  #backup { display: flex; gap: 8px; }
+  #backup button { flex: 1; }
 
-  h2 { font-size: 16px; margin: 22px 0 8px; }
-  #log { list-style: none; padding: 0; margin: 0; }
-  #log li {
-    display: flex; gap: 10px; background: #fff; padding: 10px 12px;
-    border-radius: 8px; margin-bottom: 6px;
-  }
-  #log .time { color: #888; }
-  #log li { align-items: center; }
+  /* 기록 */
+  h2 { font-size: 15px; font-weight: 600; margin: 24px 0 8px; }
+  #log { list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  #log li { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 4px 8px 16px; }
+  #log li + li { border-top: 1px solid var(--line); }
+  #log .time, #log .g, #log .kcal { font-size: 13px; color: var(--muted); }
   #log .what { flex: 1; min-width: 0; }
   #log .name, #log .g { display: block; }
-  #log .g { font-size: 13px; color: #666; }
-  #log button { width: 44px; height: 44px; padding: 0; color: #c0392b; box-shadow: none; }
-  #log .empty { color: #999; justify-content: center; }
+  #log .kcal { color: var(--text2); white-space: nowrap; }
+  #log li button { margin-left: -8px; color: var(--muted); }
+  #log .empty { color: var(--muted); justify-content: center; padding: 8px 16px; }
+
+  @media (hover: hover) {
+    button:hover { background: #e9eae6; }
+    .primary:hover { background: #264f3c; }
+    .food:hover { background: #fbfbfa; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 
+<!-- 아이콘 모음 (lucide) -->
+<svg style="display: none">
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
 <header>
   <div class="day">
-    <button id="prev" aria-label="전날">←</button>
+    <button id="prev" class="plain" aria-label="전날"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
     <div id="today">
       <div id="date"></div>
       <div id="kcal"></div>
     </div>
-    <button id="next" aria-label="다음날">→</button>
+    <button id="next" class="plain" aria-label="다음날"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
   </div>
   <div id="macros"></div>
 </header>
@@ -118,7 +169,7 @@
   <button class="primary">추가</button>
 </form>
 
-<button id="undo">↶ 마지막 입력 취소</button>
+<button id="undo" class="plain"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg>마지막 입력 취소</button>
 
 <details>
   <summary>내 음식 등록 · 삭제</summary>
@@ -256,9 +307,11 @@ function render() {
 
     const [low, high] = range || [0, 0];
     const full = high * 1.2 || 1; // 초과한 것도 보이도록 막대 끝을 최대치의 120%로 잡는다
+    row.querySelector(".band").hidden = range === null;
     row.querySelector(".band").style.left = low / full * 100 + "%";
     row.querySelector(".band").style.width = (high - low) / full * 100 + "%";
-    row.querySelector(".fill").style.width = (range ? Math.min(100, shown / full * 100) : 0) + "%";
+    const filled = range ? Math.min(100, shown / full * 100) : 0;
+    row.querySelector(".fill").style.clipPath = `inset(0 ${100 - filled}% 0 0 round 4px)`;
   }
   document.getElementById("profileTitle").textContent = GOALS[profile.goal]
     ? `적정 범위 설정: ${profile.weight}kg · ${GOALS[profile.goal].label}`
@@ -269,6 +322,7 @@ function render() {
   const kcal = entries.reduce((s, e) => s + kcalOf(e), 0);
   document.getElementById("kcal").textContent =
     Number.isNaN(kcal) ? "칼로리 계산 불가" : Math.round(kcal).toLocaleString() + " kcal";
+  document.getElementById("kcal").classList.toggle("unknown", Number.isNaN(kcal));
 
   const isToday = pastDay === null;
   if (!isToday) document.getElementById("date").textContent += " · 지난 날";
@@ -285,11 +339,12 @@ function render() {
   }
   for (const e of [...entries].reverse()) { // 최근 입력이 맨 위
     const li = document.createElement("li");
-    li.innerHTML = '<span class="time"></span><div class="what"><span class="name"></span><span class="g"></span></div><button>✕</button>';
+    li.innerHTML = '<span class="time"></span><div class="what"><span class="name"></span><span class="g"></span></div><span class="kcal"></span><button class="plain"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>';
     li.querySelector(".time").textContent = e.time;
     li.querySelector(".name").textContent = e.name;
     const kcal = kcalOf(e);
-    li.querySelector(".g").textContent = macroText(e) + (Number.isNaN(kcal) ? "" : ` · ${Math.round(kcal)} kcal`);
+    li.querySelector(".g").textContent = macroText(e);
+    li.querySelector(".kcal").textContent = Number.isNaN(kcal) ? "" : `${Math.round(kcal).toLocaleString()} kcal`;
     li.querySelector("button").setAttribute("aria-label", `${e.time} ${e.name} 기록 삭제`);
     li.querySelector("button").onclick = () => deleteEntry(key, e);
     log.appendChild(li);
@@ -362,8 +417,9 @@ function renderFoods() {
   for (const food of foods) {
     const btn = document.createElement("button");
     btn.className = "food";
-    btn.innerHTML = "<b></b><span></span>";
-    btn.querySelector("b").textContent = `${food.name} ${food.amount}${food.unit}`;
+    btn.innerHTML = "<b></b> <small></small><span></span>";
+    btn.querySelector("b").textContent = food.name;
+    btn.querySelector("small").textContent = food.amount + food.unit;
     btn.querySelector("span").textContent = macroText(food);
     btn.onclick = () => addFood(food, food.amount);
     box.appendChild(btn);
