@@ -104,7 +104,8 @@ function load() {
 }
 
 function save(entries) {
-  localStorage.setItem(todayKey(), JSON.stringify(entries));
+  try { localStorage.setItem(todayKey(), JSON.stringify(entries)); }
+  catch { alert("저장하지 못했어요. 브라우저의 저장 공간이나 설정을 확인해 주세요."); }
 }
 
 // 소수점 한 자리로 맞춘다
@@ -117,7 +118,7 @@ function render() {
   const entries = load();
   const sum = round1(entries.reduce((s, e) => s + e.protein, 0)); // 소수점 한 자리로 계산하고
   const shown = Math.round(sum);                                   // 보여줄 때만 1의 자리로 반올림
-  const pct = Math.min(100, Math.round(sum / GOAL * 100));
+  const pct = Math.min(100, Math.round(shown / GOAL * 100)); // 화면의 합계와 맞도록 shown으로 계산
 
   document.getElementById("date").textContent =
     new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
@@ -178,6 +179,7 @@ function showUnit() {
   const food = FOODS[foodSelect.selectedIndex];
   document.getElementById("unit").textContent = food.unit;
   amountInput.placeholder = food.amount;
+  amountInput.max = food.amount * 10; // 150을 1500으로 잘못 적는 실수를 막는다
   amountInput.value = ""; // 100g을 적은 채 햇반으로 바꿔 100개가 되는 실수를 막는다
 }
 foodSelect.onchange = showUnit;
