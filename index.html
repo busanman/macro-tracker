@@ -15,6 +15,8 @@
     position: sticky; top: 0; background: #fff; padding: 16px;
     border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.1); margin-bottom: 16px;
   }
+  .day { display: flex; align-items: center; justify-content: space-between; }
+  .day button { width: 44px; height: 44px; padding: 0; }
   #date { color: #666; font-size: 14px; }
   #total { font-size: 32px; font-weight: bold; margin: 4px 0 10px; }
   #total small { font-size: 18px; color: #888; font-weight: normal; }
@@ -38,7 +40,7 @@
   #custom input { width: 80px; }
   #custom button { background: #257f49; color: #fff; padding: 13px 16px; }
   #undo { width: 100%; margin-top: 14px; background: #fff3f0; color: #c0392b; }
-  #undo:disabled { opacity: .4; }
+  button:disabled { opacity: .4; }
 
   h2 { font-size: 16px; margin: 22px 0 8px; }
   #log { list-style: none; padding: 0; margin: 0; }
@@ -54,7 +56,11 @@
 <body>
 
 <header>
-  <div id="date"></div>
+  <div class="day">
+    <button id="prev" aria-label="전날">←</button>
+    <div id="date"></div>
+    <button id="next" aria-label="다음날">→</button>
+  </div>
   <div id="total"></div>
   <div class="bar" role="progressbar" aria-label="목표 달성률" aria-valuemin="0" aria-valuemax="100">
     <div id="fill"></div>
@@ -62,6 +68,7 @@
   <div id="percent"></div>
 </header>
 
+<div id="inputs"> <!-- 지난 날짜를 볼 때는 통째로 숨긴다 -->
 <div id="foods"></div>
 
 <h2>양 직접 입력</h2>
@@ -73,8 +80,9 @@
 </form>
 
 <button id="undo">↶ 마지막 입력 취소</button>
+</div>
 
-<h2>오늘 기록</h2>
+<h2 id="logTitle"></h2>
 <ul id="log"></ul>
 
 <script>
@@ -91,20 +99,27 @@ const FOODS = [   // protein = amount(기준량)만큼 먹었을 때의 단백�
 ];
 // ================================
 
-// 휴대폰의 현지 날짜로 저장 이름표를 만든다 (UTC 기준이면 한국 오전 9시 전에 어제로 잡힘)
-function todayKey() {
+let dayOffset = 0; // 지금 보고 있는 날: 0 = 오늘, -1 = 어제
+
+function viewedDay() {
   const d = new Date();
+  d.setDate(d.getDate() + dayOffset); // 월말·연말은 Date가 알아서 넘겨 준다
+  return d;
+}
+
+// 휴대폰의 현지 날짜로 저장 이름표를 만든다 (UTC 기준이면 한국 오전 9시 전에 어제로 잡힘)
+function dayKey(d) {
   const p = n => String(n).padStart(2, "0");
   return `protein-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(todayKey())) || []; }
+  try { return JSON.parse(localStorage.getItem(dayKey(viewedDay()))) || []; }
   catch { return []; } // 저장값이 깨졌으면 빈 목록으로 시작
 }
 
 function save(entries) {
-  try { localStorage.setItem(todayKey(), JSON.stringify(entries)); }
+  try { localStorage.setItem(dayKey(viewedDay()), JSON.stringify(entries)); }
   catch { alert("저장하지 못했어요. 브라우저의 저장 공간이나 설정을 확인해 주세요."); }
 }
 
@@ -121,17 +136,22 @@ function render() {
   const pct = Math.min(100, Math.round(shown / GOAL * 100)); // 화면의 합계와 맞도록 shown으로 계산
 
   document.getElementById("date").textContent =
-    new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
+    viewedDay().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
   document.getElementById("total").innerHTML = `${shown} g <small>/ ${GOAL} g</small>`;
   document.getElementById("fill").style.width = pct + "%";
   document.querySelector(".bar").setAttribute("aria-valuenow", pct);
   document.getElementById("percent").textContent = pct + "%";
   document.getElementById("undo").disabled = entries.length === 0;
 
+  const isToday = dayOffset === 0;
+  document.getElementById("next").disabled = isToday;
+  document.getElementById("inputs").hidden = !isToday; // 지난 날은 보기 전용
+  document.getElementById("logTitle").textContent = isToday ? "오늘 기록" : "이날 기록";
+
   const log = document.getElementById("log");
   log.innerHTML = "";
   if (entries.length === 0) {
-    log.innerHTML = '<li class="empty">아직 기록이 없어요</li>';
+    log.innerHTML = '<li class="empty">기록이 없어요</li>';
   }
   for (const e of [...entries].reverse()) { // 최근 입력이 맨 위
     const li = document.createElement("li");
@@ -170,6 +190,8 @@ for (const food of FOODS) {
   foodsBox.appendChild(btn);
 }
 document.getElementById("undo").onclick = undoLast;
+document.getElementById("prev").onclick = () => { dayOffset--; render(); };
+document.getElementById("next").onclick = () => { dayOffset++; render(); };
 
 // 양 직접 입력: 고른 음식에 맞춰 단위와 예시를 바꾸고, 추가하면 입력칸을 비운다
 const foodSelect = document.getElementById("food");
@@ -193,7 +215,7 @@ showUnit();
 // 다른 앱 보다가 돌아왔을 때 날짜가 바뀌었을 수 있으니 다시 그린다
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 
-console.assert(/^protein-\d{4}-\d{2}-\d{2}$/.test(todayKey()), "날짜 이름표 형식 오류");
+console.assert(dayKey(new Date(2026, 2, 0)) === "protein-2026-02-28", "날짜 이름표 오류");
 console.assert(proteinFor({ amount: 100, protein: 1.3 }, 250) === 3.3, "단백질 계산 오류");
 render();
 </script>
