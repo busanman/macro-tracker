@@ -96,6 +96,15 @@
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ""; width: 8px; height: 8px; margin: -4px 4px 0 12px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   details[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+  #search, #apiKey { display: flex; gap: 8px; align-items: center; }
+  #apiKey[hidden] { display: none; }
+  #apiKey { margin-bottom: 8px; }
+  #search button, #apiKey button { flex: none; }
+  #searchStatus { margin: 8px 0 16px; font-size: 13px; color: var(--text2); }
+  #results { list-style: none; padding: 0; margin: 0 0 16px; max-height: 320px; overflow-y: auto; }
+  #results button { display: block; width: 100%; padding: 8px 0; text-align: left; background: none; border-radius: 0; overflow-wrap: anywhere; }
+  #results li + li { border-top: 1px solid var(--line); }
+  #results span { display: block; font-size: 13px; color: var(--muted); }
   #newFood { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px 8px; }
   #newFood label { grid-column: span 2; font-size: 13px; color: var(--text2); }
   #newFood .half { grid-column: span 3; }
@@ -174,7 +183,17 @@
 <button id="undo" class="plain"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg>마지막 입력 취소</button>
 
 <details>
-  <summary>내 음식 등록 · 삭제</summary>
+  <summary>음식 검색 · 등록 · 삭제</summary>
+  <form id="apiKey" hidden>
+    <input name="key" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="공공데이터포털 인증키" aria-label="공공데이터포털 인증키">
+    <button class="primary">저장</button>
+  </form>
+  <form id="search">
+    <input name="word" type="search" maxlength="30" pattern=".*\S.*" title="음식 이름을 적어 주세요" required placeholder="음식 이름 검색 (예: 두부)" aria-label="검색할 음식 이름">
+    <button class="primary">검색</button>
+  </form>
+  <p id="searchStatus" role="status"></p>
+  <ul id="results"></ul>
   <form id="newFood">
     <label class="full">음식 이름
       <input name="name" maxlength="20" pattern=".*\S.*" title="이름을 적어 주세요" required></label>
@@ -460,6 +479,99 @@ document.getElementById("newFood").onsubmit = e => {
 };
 renderFoods();
 
+// 음식 검색: 식품의약품안전처 영양성분 DB (data.go.kr)
+// 인증키는 공개 저장소에 올라가면 안 되므로 코드에 적지 않는다. 브라우저에만 저장하고 백업 파일에도 넣지 않는다
+const API_KEY = "food-api-key";
+const API_URL = "https://apis.data.go.kr/1471000/FoodNtrCpntDbInfo03/getFoodNtrCpntDbInq03";
+const keyForm = document.getElementById("apiKey");
+const searchStatus = document.getElementById("searchStatus");
+
+// 식약처가 준 항목 하나를 우리 앱의 음식 모양으로 바꾼다. 탄단지나 기준량을 알 수 없으면 null
+function toFood(item) {
+  const size = /^([\d.]+)\s*(g|ml)$/i.exec(item.SERVING_SIZE); // "100g" → 100과 g
+  const raw = [item.AMT_NUM6, item.AMT_NUM3, item.AMT_NUM4];    // 탄수화물, 단백질, 지방
+  if (!item.FOOD_NM_KR || !size || raw.some(v => !v || !Number.isFinite(Number(v)))) return null; // 빈칸은 0이 아니라 "모름"이다
+  const [carb, protein, fat] = raw.map(Number);
+  return { name: item.FOOD_NM_KR, amount: Number(size[1]), unit: size[2].toLowerCase(), carb, protein, fat };
+}
+
+// 검색어를 보내고 { total, items }를 받는다. 실패하면 보여줄 문장을 담아 오류를 던진다
+async function searchFoods(word) {
+  const saved = read(API_KEY);
+  const key = /%[0-9a-f]{2}/i.test(saved) ? decodeURIComponent(saved) : saved; // 포털은 같은 키를 두 가지 모양으로 준다
+  const query = new URLSearchParams({ serviceKey: key, type: "json", pageNo: 1, numOfRows: 30, FOOD_NM_KR: word });
+  let res, text;
+  try {
+    res = await fetch(`${API_URL}?${query}`, { signal: AbortSignal.timeout(15000) });
+    text = await res.text();
+  } catch { throw new Error("연결하지 못했어요. 인터넷을 확인하고 다시 검색해 주세요."); }
+  if (text.includes("LIMITED_NUMBER")) throw new Error("오늘 검색할 수 있는 횟수를 다 썼어요.");
+  if (res.status === 401 || res.status === 403 || text.includes("SERVICE_KEY")) {
+    keyForm.hidden = false;
+    throw new Error("인증키가 통하지 않아요. 키를 다시 저장해 주세요. 방금 승인받았다면 조금 뒤에 다시 해 보세요.");
+  }
+  let data;
+  try { data = JSON.parse(text); } catch { } // JSON이 아니면 아래에서 걸린다
+  const { header, body } = data?.response ?? data ?? {};
+  if (!res.ok || !body) throw new Error(`식약처 서버가 답하지 못했어요. (${header?.resultMsg ?? res.status})`);
+  const items = [body.items?.item ?? body.items ?? []].flat().filter(Boolean);
+  return { total: Number(body.totalCount) || 0, items };
+}
+
+document.getElementById("search").onsubmit = async e => {
+  e.preventDefault();
+  const button = e.target.querySelector("button");
+  const results = document.getElementById("results");
+  results.innerHTML = "";
+  if (!read(API_KEY).length) {
+    keyForm.hidden = false;
+    searchStatus.textContent = "먼저 인증키를 저장해 주세요. 이 브라우저에만 저장돼요.";
+    return;
+  }
+  button.disabled = true; // 답을 기다리는 동안 또 누르지 못하게
+  searchStatus.textContent = "찾는 중…";
+  try {
+    const { total, items } = await searchFoods(e.target.elements.word.value.trim());
+    let shown = 0;
+    for (const item of items) {
+      const food = toFood(item);
+      if (!food) continue;
+      const maker = item.MAKER_NM && item.MAKER_NM !== "해당없음" ? item.MAKER_NM + " · " : "";
+      const li = document.createElement("li");
+      li.innerHTML = "<button type=\"button\"><b></b><span></span></button>";
+      li.querySelector("b").textContent = food.name;
+      li.querySelector("span").textContent = `${maker}${food.amount}${food.unit} · ${macroText(food)}`;
+      li.querySelector("button").onclick = () => fillNewFood(food);
+      results.append(li);
+      shown++;
+    }
+    searchStatus.textContent = total === 0 ? "찾은 음식이 없어요. 다른 이름으로 검색해 보세요."
+      : `${total.toLocaleString()}개 중 ${shown}개를 보여드려요.` + (total > shown ? " 이름을 더 자세히 적으면 좁혀져요." : "");
+  } catch (err) {
+    searchStatus.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+// 고른 결과로 등록 칸을 채운다. 바로 등록하지 않는 것은 자료가 틀렸을 수도 있어 직접 확인하게 하려는 것
+function fillNewFood(food) {
+  const form = document.getElementById("newFood");
+  form.elements.name.value = food.name.replaceAll("_", " ").slice(0, 20); // "두부_부침용" → "두부 부침용", 이름은 20자까지
+  form.elements.unit.value = food.unit;
+  for (const key of ["amount", ...MACROS.map(m => m.key)]) form.elements[key].value = round1(food[key]); // 칸이 0.1 단위만 받는다
+  searchStatus.textContent = `${food.name}을(를) 아래 칸에 채웠어요. 이름과 숫자를 확인하고 음식 등록을 누르세요.`;
+  form.elements.name.focus(); // 아래로 데려가고, 이름을 바로 고칠 수 있게
+}
+
+keyForm.onsubmit = e => {
+  e.preventDefault();
+  if (!write(API_KEY, keyForm.elements.key.value.trim())) return;
+  keyForm.reset();
+  keyForm.hidden = true;
+  searchStatus.textContent = "인증키를 저장했어요. 이제 검색해 보세요.";
+};
+
 // 몸무게와 목적 설정
 const profileForm = document.getElementById("profile");
 for (const key in GOALS) profileForm.elements.goal.add(new Option(GOALS[key].label, key));
@@ -534,6 +646,7 @@ console.assert(scaled(1.3, { amount: 100 }, 250) === 3.3, "영양소 계산 오�
 console.assert(kcalOf({ carb: 79, protein: 10, fat: 16 }) === 500 && Number.isNaN(kcalOf({ protein: 27 })), "칼로리 계산 오류");
 console.assert(statusText(98, [112, 154]) === "14g 더 필요" && statusText(154, [112, 154]) === "적정" && statusText(155, [112, 154]) === "1g 초과", "상태 글자 오류");
 console.assert(isBackup({ "protein-2026-12-13": [{ name: "햇반 1개", protein: 4.5, time: "08:00" }] }) && !isBackup({ "protein-2026-12-13": [{ protein: "4.5" }] }) && !isBackup([]), "백업 확인 오류");
+console.assert(toFood({ FOOD_NM_KR: "두부", SERVING_SIZE: "100g", AMT_NUM6: "3.5", AMT_NUM3: "9", AMT_NUM4: "0" })?.carb === 3.5 && toFood({ FOOD_NM_KR: "두부", SERVING_SIZE: "100g", AMT_NUM6: "", AMT_NUM3: "9", AMT_NUM4: "5" }) === null, "검색 결과 변환 오류");
 render();
 </script>
 </body>
